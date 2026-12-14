@@ -1,0 +1,19 @@
+services:
+  family-budget-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: libyan-family-budget
+    restart: unless-stopped
+    ports:
+      # افتراضياً يُربط على 127.0.0.1 فقط؛ غيّره إلى "0.0.0.0:8501:8501" للوصول من الهاتف على الشبكة المحلية
+      - "127.0.0.1:8501:8501"
+    environment:
+      # مرّر تجزئة SHA-256 لكلمة المرور عبر متغير بيئة أو ملف .env
+      - BUDGET_APP_PASSWORD_HASH=${BUDGET_APP_PASSWORD_HASH:-}
+      - STREAMLIT_SERVER_ENABLE_CORS=false
+      - STREAMLIT_SERVER_ENABLE_XSRF_PROTECTION=true
+      - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+    volumes:
+      # حفظ البيانات المشفرة بشكل دائم في مجلد data المحلي
+      - ./data:/app/data

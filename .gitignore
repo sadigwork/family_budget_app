@@ -1,0 +1,29 @@
+# --- البيانات المالية والنسخ الاحتياطية الحساسة ---
+data/*.enc
+data/*.json
+*.enc
+*.csv
+*.xlsx
+family_budget_data.*
+
+# --- الأسرار ومتغيرات البيئة ---
+.env
+.env.*
+.streamlit/secrets.toml
+
+# --- بيئة بايثون والملفات المؤقتة ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- ملفات أنظمة التشغيل والمحررات ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,25 @@
+[server]
+# الاستماع محلياً فقط افتراضياً؛ غيّره إلى "0.0.0.0" فقط عند الحاجة للوصول من الهاتف على شبكة منزلية موثوقة
+address = "127.0.0.1"
+port = 8501
+headless = true
+enableCORS = false
+enableXsrfProtection = true
+# تحديد حجم الرفع الأقصى (بالميجابايت) لحماية الخادم
+maxUploadSize = 5
+
+[browser]
+# تعطيل إرسال بيانات الاستخدام والإحصائيات إلى خوادم خارجية
+gatherUsageStats = false
+
+[client]
+# إخفاء تفاصيل تتبع الأخطاء التقنية عن الواجهة لمنع كشف مسارات الملفات الداخلية
+showErrorDetails = false
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#1F4E78"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F6F9"
+textColor = "#1E293B"
