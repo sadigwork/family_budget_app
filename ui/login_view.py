@@ -25,7 +25,7 @@ def render_login_gate(timeout_minutes: int) -> str:
 
     st.markdown("## 🔐 تسجيل الدخول وفتح الخزنة المشفرة")
     st.caption(
-        "أدخل كلمة المرور لفتح ميزانية الأسرة وفك تشفير ملف البيانات (`family_budget_data.enc`) محلياً."
+        "أدخل كلمة المرور لفتح ميزانية الأسرة وفك تشفير البيانات المخزنة في قاعدة SQLite المحلية."
     )
 
     epoch = st.session_state.get("session_epoch", 0)

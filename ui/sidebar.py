@@ -1,8 +1,8 @@
 import streamlit as st
-from config import ENC_DATA_FILE
-from core.crypto import reencrypt_vault_file
+from config import DB_FILE
 from core.session import get_remaining_idle_seconds, logout_and_lock
-from core.storage import save_vault_data
+from core.storage import rotate_vault_password, save_vault_data
+from ui.text import fmt_clock
 
 
 def render_sidebar(budget_data: dict, vault_password: str) -> dict:
@@ -59,7 +59,7 @@ def render_sidebar(budget_data: dict, vault_password: str) -> dict:
                     "idle_timeout_minutes": int(idle_minutes),
                 }
             )
-            save_vault_data(budget_data, vault_password, enc_path=ENC_DATA_FILE)
+            save_vault_data(budget_data, vault_password, db_path=DB_FILE)
             st.success("تم حفظ الإعدادات وتشفيرها.")
 
         with st.expander("🔑 تغيير كلمة مرور الخزنة", expanded=False):
@@ -85,8 +85,8 @@ def render_sidebar(budget_data: dict, vault_password: str) -> dict:
                         st.error("كلمة المرور الجديدة وتأكيدها غير متطابقين.")
                     else:
                         try:
-                            rotated_data = reencrypt_vault_file(
-                                vault_path=ENC_DATA_FILE,
+                            rotated_data = rotate_vault_password(
+                                db_path=DB_FILE,
                                 old_password=old_pw,
                                 new_password=new_pw,
                                 min_length=8,
@@ -101,7 +101,7 @@ def render_sidebar(budget_data: dict, vault_password: str) -> dict:
         st.divider()
         active_timeout = int(settings.get("idle_timeout_minutes", 10))
         rem_sec = get_remaining_idle_seconds(active_timeout)
-        st.caption(f"⏱️ القفل التلقائي بعد: {rem_sec // 60:02d}:{rem_sec % 60:02d} من الخمول")
+        st.caption(f"⏱️ القفل التلقائي بعد: {fmt_clock(rem_sec)} من الخمول")
 
         if st.button("🔒 تسجيل الخروج وقفل الخزنة", use_container_width=True, key="sidebar_logout_btn"):
             logout_and_lock()

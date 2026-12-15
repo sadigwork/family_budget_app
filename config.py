@@ -5,7 +5,10 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
-ENC_DATA_FILE = DATA_DIR / "family_budget_data.enc"
+DB_FILE = DATA_DIR / "family_budget.db"
+
+# مسارات قديمة تُستخدم للترحيل التلقائي إلى SQLite فقط
+LEGACY_ENC_FILE = DATA_DIR / "family_budget_data.enc"
 LEGACY_JSON_FILE = DATA_DIR / "family_budget_data.json"
 
 # كلمة المرور الافتراضية المبدئية للتجربة المحلية: "family123"

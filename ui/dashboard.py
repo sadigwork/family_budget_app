@@ -1,7 +1,9 @@
 from datetime import date
+import html
+
 import pandas as pd
 import streamlit as st
-from config import CATEGORIES, ENC_DATA_FILE
+from config import CATEGORIES, DB_FILE
 from core.analytics import (
     build_transactions_df,
     filter_df_by_month,
@@ -10,30 +12,65 @@ from core.analytics import (
 )
 from core.exporter import to_csv_bytes, to_formatted_excel_bytes
 from core.storage import save_vault_data
+from ui.text import fmt_money, fmt_pct, ltr
 
 
 def _render_progress_row(title: str, spent: float, target: float, note: str = "") -> None:
     safe_target = float(target) if target and target > 0 else 0.0
     ratio = (spent / safe_target) if safe_target > 0 else 0.0
     bar_val = min(max(ratio, 0.0), 1.0)
-    pct_str = f"{ratio * 100:.1f}%" if safe_target > 0 else "غير محدد"
+    pct_str = fmt_pct(ratio * 100.0) if safe_target > 0 else "غير محدد"
     diff = spent - safe_target
     diff_str = (
-        f"تجاوز بمقدار {diff:,.1f} د.ل"
+        f"تجاوز بمقدار {fmt_money(diff)} د.ل"
         if diff > 0
-        else f"متبقٍ ضمن الحد {abs(diff):,.1f} د.ل"
+        else f"متبقٍ ضمن الحد {fmt_money(abs(diff))} د.ل"
     )
 
     c_left, c_right = st.columns([2, 3])
     with c_left:
         st.markdown(f"**{title}**")
-        st.caption(f"{spent:,.1f} / {safe_target:,.1f} د.ل ({pct_str}) — {diff_str}")
+        st.caption(f"{fmt_money(spent)} / {fmt_money(safe_target)} د.ل ({pct_str}) — {diff_str}")
         if note:
             st.caption(note)
     with c_right:
         st.progress(bar_val)
         if ratio > 1.0:
-            st.caption(f"⚠️ تجاوز الحد المرجعي بنسبة {(ratio - 1.0) * 100:.1f}%")
+            st.caption(f"⚠️ تجاوز الحد المرجعي بنسبة {fmt_pct((ratio - 1.0) * 100.0)}")
+
+
+def _render_transactions_table(df: pd.DataFrame) -> None:
+    """يرسم جدول المعاملات كجدول HTML من اليمين لليسار.
+
+    سبب الاستعاضة عن st.dataframe: فهي تُرسم على canvas ولا تستجيب لاتجاه RTL،
+    فتظهر الأعمدة من اليسار والنصوص العربية غير محاذاة.
+    """
+    numeric_cols = {"المعرف", "التاريخ", "المبلغ (د.ل)"}
+    head_cells = "".join(
+        f'<th class="{"num" if col in numeric_cols else "txt"}">{html.escape(str(col))}</th>'
+        for col in df.columns
+    )
+    body_rows = []
+    for _, row in df.iterrows():
+        cells = []
+        for col in df.columns:
+            raw = row[col]
+            if col == "المبلغ (د.ل)":
+                cells.append(f'<td class="num">{ltr(f"{float(raw):,.1f}")}</td>')
+            elif col in {"المعرف", "التاريخ"}:
+                cells.append(f'<td class="num">{ltr(html.escape(str(raw)))}</td>')
+            else:
+                cells.append(f'<td class="txt">{html.escape(str(raw))}</td>')
+        body_rows.append("<tr>" + "".join(cells) + "</tr>")
+
+    table_html = (
+        '<div class="rtl-table-wrap"><table class="rtl-table">'
+        f"<thead><tr>{head_cells}</tr></thead>"
+        f"<tbody>{''.join(body_rows)}</tbody>"
+        "</table></div>"
+    )
+    st.markdown(table_html, unsafe_allow_html=True)
+
 
 
 def render_dashboard(budget_data: dict, vault_password: str) -> None:
@@ -107,10 +144,10 @@ def render_dashboard(budget_data: dict, vault_password: str) -> None:
 
         st.subheader("📌 مؤشرات الأداء الفورية")
         k1, k2, k3, k4 = st.columns(4)
-        k1.metric("الدخل المتاح", f"{effective_income:,.1f} د.ل")
-        k2.metric("إجمالي المصروفات", f"{expenses_total:,.1f} د.ل")
-        k3.metric("الفائض / العجز الفعلي", f"{net_balance:,.1f} د.ل")
-        k4.metric("الفارق مقابل MEB والإيجار", f"{baseline_gap:,.1f} د.ل")
+        k1.metric("الدخل المتاح", f"{fmt_money(effective_income)} د.ل")
+        k2.metric("إجمالي المصروفات", f"{fmt_money(expenses_total)} د.ل")
+        k3.metric("الفائض / العجز الفعلي", f"{fmt_money(net_balance)} د.ل")
+        k4.metric("الفارق مقابل MEB والإيجار", f"{fmt_money(baseline_gap)} د.ل")
 
         st.subheader("📏 مقارنة الإنفاق الفعلي مقابل سلة MEB والإيجار")
         exp_period = (
@@ -174,14 +211,15 @@ def render_dashboard(budget_data: dict, vault_password: str) -> None:
         )
 
         m1, m2, m3 = st.columns(3)
+        depletion = sim_res["depletion_exact_month"]
         runway_label = (
-            f"{sim_res['depletion_exact_month']:.1f} شهر"
-            if sim_res["depletion_exact_month"] is not None
-            else "لم ينفد خلال المدة"
+            f"{ltr(f'{depletion:.1f}')} شهر" if depletion is not None else "لم ينفد خلال المدة"
         )
         m1.metric("المدة المتوقعة لنفاد صندوق الطوارئ", runway_label)
-        m2.metric("أقل دخل إضافي لمنع النفاد", f"{sim_res['min_extra_no_depletion']:,.1f} د.ل/شهر")
-        m3.metric("القدرة الشرائية بنهاية المدة", f"{sim_res['ppi_end']:.1f}%")
+        m2.metric(
+            "أقل دخل إضافي لمنع النفاد", f"{fmt_money(sim_res['min_extra_no_depletion'])} د.ل/شهر"
+        )
+        m3.metric("القدرة الشرائية بنهاية المدة", fmt_pct(sim_res["ppi_end"]))
 
         st.line_chart(sim_res["schedule_df"].set_index("الشهر")["رصيد صندوق الطوارئ (د.ل)"])
 
@@ -217,17 +255,12 @@ def render_dashboard(budget_data: dict, vault_password: str) -> None:
                         "amount": float(amount),
                     },
                 )
-                save_vault_data(budget_data, vault_password, enc_path=ENC_DATA_FILE)
+                save_vault_data(budget_data, vault_password, db_path=DB_FILE)
                 st.rerun()
 
         st.subheader("🧾 سجل المعاملات")
         if not df_period.empty:
-            st.dataframe(
-                df_period,
-                use_container_width=True,
-                hide_index=True,
-                key=f"tx_df_{selected_month}_{epoch}",
-            )
+            _render_transactions_table(df_period)
 
             d_col1, d_col2 = st.columns([2, 1])
             del_id = d_col1.number_input(
@@ -247,7 +280,7 @@ def render_dashboard(budget_data: dict, vault_password: str) -> None:
                     updated_txs = [t for t in transactions if int(t.get("id", -1)) != int(del_id)]
                     if len(updated_txs) < len(transactions):
                         budget_data["transactions"] = updated_txs
-                        save_vault_data(budget_data, vault_password, enc_path=ENC_DATA_FILE)
+                        save_vault_data(budget_data, vault_password, db_path=DB_FILE)
                         st.rerun()
                     else:
                         st.warning("لم يتم العثور على معاملة بهذا المعرف.")

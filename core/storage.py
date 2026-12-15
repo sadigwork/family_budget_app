@@ -1,9 +1,19 @@
 import copy
 import json
-import os
 from pathlib import Path
-from config import DEFAULT_BUDGET_DATA, ENC_DATA_FILE, LEGACY_JSON_FILE
-from core.crypto import decrypt_dict_from_file, encrypt_dict_to_file
+from config import (
+    DB_FILE,
+    DEFAULT_BUDGET_DATA,
+    LEGACY_ENC_FILE,
+    LEGACY_JSON_FILE,
+)
+from core.crypto import (
+    decrypt_dict_from_bytes,
+    decrypt_dict_from_file,
+    encrypt_dict_to_bytes,
+    validate_new_password,
+)
+from core.db import read_vault_payload, write_vault_payload
 
 
 def normalize_budget_payload(payload: dict | None) -> dict:
@@ -25,38 +35,68 @@ def normalize_budget_payload(payload: dict | None) -> dict:
 
 def load_vault_data(
     vault_password: str,
-    enc_path: Path = ENC_DATA_FILE,
+    db_path: Path = DB_FILE,
+    legacy_enc_path: Path = LEGACY_ENC_FILE,
     legacy_json_path: Path = LEGACY_JSON_FILE,
 ) -> dict:
-    """يحمّل البيانات من الملف المشفر .enc أو يرحّل ملف JSON القديم أو ينشئ خزنة جديدة."""
-    if enc_path.exists():
-        raw_data = decrypt_dict_from_file(enc_path, vault_password)
-        return normalize_budget_payload(raw_data)
+    """
+    يحمّل البيانات من قاعدة SQLite، أو يرحّل تلقائياً الخزنة القديمة (.enc)
+    أو ملف JSON القديم إلى SQLite، أو ينشئ خزنة جديدة.
+    """
+    blob = read_vault_payload(db_path)
+    if blob is not None:
+        return normalize_budget_payload(decrypt_dict_from_bytes(blob, vault_password))
+
+    if legacy_enc_path.exists():
+        raw_data = decrypt_dict_from_file(legacy_enc_path, vault_password)
+        normalized = normalize_budget_payload(raw_data)
+        save_vault_data(normalized, vault_password, db_path=db_path)
+        return normalized
 
     if legacy_json_path.exists():
         legacy_raw = json.loads(legacy_json_path.read_text(encoding="utf-8"))
         normalized = normalize_budget_payload(legacy_raw)
-        save_vault_data(normalized, vault_password, enc_path=enc_path)
+        save_vault_data(normalized, vault_password, db_path=db_path)
         return normalized
 
     initial = copy.deepcopy(DEFAULT_BUDGET_DATA)
-    save_vault_data(initial, vault_password, enc_path=enc_path)
+    save_vault_data(initial, vault_password, db_path=db_path)
     return initial
 
 
 def save_vault_data(
     data: dict,
     vault_password: str,
-    enc_path: Path = ENC_DATA_FILE,
+    db_path: Path = DB_FILE,
 ) -> None:
-    """يشفّر البيانات ويكتبها ذرياً عبر ملف مؤقت لتفادي التلف أثناء الكتابة."""
-    enc_path.parent.mkdir(parents=True, exist_ok=True)
+    """يشفّر البيانات ويكتبها في SQLite ضمن معاملة ذرية."""
     normalized = normalize_budget_payload(data)
-    temp_path = enc_path.with_suffix(f"{enc_path.suffix}.tmp")
-    try:
-        encrypt_dict_to_file(normalized, vault_password, temp_path)
-        os.replace(temp_path, enc_path)
-    except Exception:
-        if temp_path.exists():
-            temp_path.unlink(missing_ok=True)
-        raise
+    encrypted = encrypt_dict_to_bytes(normalized, vault_password)
+    write_vault_payload(encrypted, db_path=db_path)
+
+
+def rotate_vault_password(
+    db_path: Path,
+    old_password: str,
+    new_password: str,
+    min_length: int = 8,
+) -> dict:
+    """
+    يفك تشفير الخزنة المخزنة في SQLite بكلمة المرور القديمة، يتحقق من الجديدة،
+    ثم يعيد تشفيرها بملح جديد ويكتبها ذرياً في نفس الصف.
+    """
+    blob = read_vault_payload(db_path)
+    if blob is None:
+        raise FileNotFoundError("خزنة البيانات غير موجودة في قاعدة البيانات.")
+
+    # 1. فك التشفير والتحقق من كلمة المرور الحالية أولاً
+    data = decrypt_dict_from_bytes(blob, old_password)
+
+    # 2. التحقق من كلمة المرور الجديدة
+    validate_new_password(old_password, new_password, min_length=min_length)
+
+    # 3. إعادة التشفير بمفتاح وملح جديدين وكتابة ذرية
+    encrypted = encrypt_dict_to_bytes(data, new_password)
+    write_vault_payload(encrypted, db_path=db_path)
+
+    return data

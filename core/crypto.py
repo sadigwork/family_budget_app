@@ -23,23 +23,21 @@ def derive_fernet_key(password: str, salt: bytes) -> bytes:
     return base64.urlsafe_b64encode(kdf.derive(password.encode("utf-8")))
 
 
-def encrypt_dict_to_file(data: dict, password: str, output_path: Path) -> None:
-    """يشفّر قاموس بيانات JSON ويكتبه كملف مشفر على القرص."""
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+def encrypt_dict_to_bytes(data: dict, password: str) -> bytes:
+    """يشفّر قاموس بيانات JSON ويعيد ملح عشوائي + نصاً مشفراً كبايتات."""
     salt = os.urandom(SALT_SIZE)
     key = derive_fernet_key(password, salt)
     fernet = Fernet(key)
 
     plain_bytes = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
     token = fernet.encrypt(plain_bytes)
-    output_path.write_bytes(salt + token)
+    return salt + token
 
 
-def decrypt_dict_from_file(encrypted_path: Path, password: str) -> dict:
-    """يفك تشفير ملف البيانات المشفر ويعيد قاموس JSON."""
-    raw = encrypted_path.read_bytes()
+def decrypt_dict_from_bytes(raw: bytes, password: str) -> dict:
+    """يفك تشفير حمولة مشفرة (ملح + رمز Fernet) ويعيد قاموس JSON."""
     if len(raw) <= SALT_SIZE:
-        raise ValueError("الملف المشفر تالف أو غير مكتمل.")
+        raise ValueError("البيانات المشفرة تالفة أو غير مكتملة.")
 
     salt = raw[:SALT_SIZE]
     token = raw[SALT_SIZE:]
@@ -49,9 +47,20 @@ def decrypt_dict_from_file(encrypted_path: Path, password: str) -> dict:
     try:
         plain_bytes = fernet.decrypt(token)
     except InvalidToken as exc:
-        raise ValueError("كلمة المرور غير صحيحة أو تم تعديل الملف.") from exc
+        raise ValueError("كلمة المرور غير صحيحة أو تم تعديل البيانات.") from exc
 
     return json.loads(plain_bytes.decode("utf-8"))
+
+
+def encrypt_dict_to_file(data: dict, password: str, output_path: Path) -> None:
+    """يشفّر قاموس بيانات JSON ويكتبه كملف مشفر على القرص."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(encrypt_dict_to_bytes(data, password))
+
+
+def decrypt_dict_from_file(encrypted_path: Path, password: str) -> dict:
+    """يفك تشفير ملف البيانات المشفر ويعيد قاموس JSON."""
+    return decrypt_dict_from_bytes(encrypted_path.read_bytes(), password)
 
 def validate_new_password(old_password: str, new_password: str, min_length: int = 8) -> None:
     """يتحقق من صلاحية كلمة المرور الجديدة قبل إعادة التشفير."""

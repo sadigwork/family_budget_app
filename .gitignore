@@ -1,7 +1,13 @@
 # --- البيانات المالية والنسخ الاحتياطية الحساسة ---
 data/*.enc
 data/*.json
+data/*.db
+data/*.db-wal
+data/*.db-shm
 *.enc
+*.db
+*.db-wal
+*.db-shm
 *.csv
 *.xlsx
 family_budget_data.*
